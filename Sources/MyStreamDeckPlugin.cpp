@@ -22,6 +22,47 @@
 
 #include <StreamDeckSDK/ESDConnectionManager.h>
 
+namespace
+{
+	// Stream Deck's setImage event takes the image as base64 text inside JSON.
+	// Raw PNG bytes are not valid UTF-8, and nlohmann::json throws when it
+	// serializes them, so they have to be encoded first.
+	std::string Base64Encode(const std::string& inData)
+	{
+		static const char kAlphabet[] =
+			"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+		std::string out;
+		out.reserve(((inData.size() + 2) / 3) * 4);
+
+		size_t i = 0;
+		for (; i + 2 < inData.size(); i += 3)
+		{
+			const uint32_t n = (static_cast<uint8_t>(inData[i]) << 16)
+				| (static_cast<uint8_t>(inData[i + 1]) << 8)
+				| static_cast<uint8_t>(inData[i + 2]);
+			out.push_back(kAlphabet[(n >> 18) & 0x3F]);
+			out.push_back(kAlphabet[(n >> 12) & 0x3F]);
+			out.push_back(kAlphabet[(n >> 6) & 0x3F]);
+			out.push_back(kAlphabet[n & 0x3F]);
+		}
+
+		const size_t remaining = inData.size() - i;
+		if (remaining > 0)
+		{
+			uint32_t n = static_cast<uint8_t>(inData[i]) << 16;
+			if (remaining == 2)
+				n |= static_cast<uint8_t>(inData[i + 1]) << 8;
+			out.push_back(kAlphabet[(n >> 18) & 0x3F]);
+			out.push_back(kAlphabet[(n >> 12) & 0x3F]);
+			out.push_back(remaining == 2 ? kAlphabet[(n >> 6) & 0x3F] : '=');
+			out.push_back('=');
+		}
+
+		return out;
+	}
+}
+
 class CallBackTimer
 {
 public:
@@ -103,14 +144,23 @@ void MyStreamDeckPlugin::UpdateTimer()
 	//
 	if(mConnectionManager != nullptr)
 	{
-		mVisibleContextsMutex.lock();
-		int currentValue = mCpuUsageHelper->GetCurrentCPUValue();
-		for (const std::string& context : mVisibleContexts)
+		// An exception that escapes this thread calls std::terminate and
+		// aborts the plugin, and Stream Deck then relaunches it in a loop.
+		// Log it and try again on the next tick instead.
+		try
 		{
-			mConnectionManager->SetTitle(std::to_string(currentValue) + "!", context, kESDSDKTarget_HardwareAndSoftware);
-			updateImage(mConnectionManager, context);
+			std::lock_guard<std::mutex> lock(mVisibleContextsMutex);
+			int currentValue = mCpuUsageHelper->GetCurrentCPUValue();
+			for (const std::string& context : mVisibleContexts)
+			{
+				mConnectionManager->SetTitle(std::to_string(currentValue) + "!", context, kESDSDKTarget_HardwareAndSoftware);
+				updateImage(mConnectionManager, context);
+			}
 		}
-		mVisibleContextsMutex.unlock();
+		catch (const std::exception& e)
+		{
+			std::cerr << "UpdateTimer failed: " << e.what() << std::endl;
+		}
 	}
 }
 
@@ -227,13 +277,21 @@ void MyStreamDeckPlugin::updateImage(ESDConnectionManager* mConnectionManager, c
 
     // Convert the surface to PNG and encode to base64
     std::ostringstream imageData;
-    cairo_surface_write_to_png_stream(surface, [](void* closure, const unsigned char* data, unsigned int length) -> cairo_status_t {
+    cairo_status_t pngStatus = cairo_surface_write_to_png_stream(surface, [](void* closure, const unsigned char* data, unsigned int length) -> cairo_status_t {
         std::ostringstream* ss = static_cast<std::ostringstream*>(closure);
         ss->write(reinterpret_cast<const char*>(data), length);
         return CAIRO_STATUS_SUCCESS;
     }, &imageData);
 
-    std::string imageBase64 = imageData.str();
+    cairo_destroy(ctx);
+    cairo_surface_destroy(surface);
+
+    if (pngStatus != CAIRO_STATUS_SUCCESS) {
+        std::cerr << "Failed to write PNG: " << cairo_status_to_string(pngStatus) << std::endl;
+        return;
+    }
+
+    std::string imageBase64 = Base64Encode(imageData.str());
 
 	std::string imageBase642 = "iVBORw0KGgoAAAANSUhEUgAAAAUAAAAFCAYAAACNbyblAAAAHElEQVQI12P4//8/w38GIAXDIBKE0DHxgljNBAAO9TXL0Y4OHwAAAABJRU5ErkJggg==";
 
