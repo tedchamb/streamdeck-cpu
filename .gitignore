@@ -1,3 +1,17 @@
 build/
 .vscode
 *.swp
+
+# Build outputs
+Sources/com.tedchamb.cpu.sdPlugin/cpu
+bin/
+out.txt
+
+# In-source CMake run at the repo root
+/CMakeFiles/
+/Makefile
+/cmake_install.cmake
+/StreamDeckSDK_build-prefix/
+
+# Elgato's packaging tool, downloaded separately
+DistributionTool

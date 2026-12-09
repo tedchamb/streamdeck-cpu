@@ -47,4 +47,6 @@ private:
 	
 	CpuUsageHelper *mCpuUsageHelper = nullptr;
 	CallBackTimer *mTimer;
+
+	void updateImage(ESDConnectionManager* mConnectionManager, const std::string& context);
 };

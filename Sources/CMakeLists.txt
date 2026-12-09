@@ -1,6 +1,14 @@
 cmake_minimum_required(VERSION 3.10)
 
-project(com.elgato.cpu VERSION 1.2)
+project(com.tedchamb.cpu VERSION 1.2)
+
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(CAIRO REQUIRED cairo)
+
+include_directories(${CAIRO_INCLUDE_DIRS})
+message(STATUS "Cairo Include Dirs: ${CAIRO_INCLUDE_DIRS}")
+link_directories(${CAIRO_LIBRARY_DIRS})
+message(STATUS "Cairo Library Dirs: ${CAIRO_LIBRARY_DIRS}")
 
 if (APPLE)
   set(
@@ -38,3 +46,5 @@ add_executable(
   ${SOURCES}
 )
 target_link_libraries(cpu StreamDeckSDK)
+target_link_libraries(cpu ${CAIRO_LIBRARIES})
+message(STATUS "Cairo Libraries: ${CAIRO_LIBRARIES}")
